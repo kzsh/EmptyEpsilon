@@ -671,15 +671,6 @@ model:setMesh("mesh/various/debris-blob.obj")
 model:setTexture("mesh/various/debris-blob.jpg")
 model:setSpecular("mesh/various/debris-blob-specular.jpg")
 
--------- Planet showcase
-
-model = ModelData()
-model:setName("planet_showcase")
-model:setMesh("mesh/sphere.obj")
-model:setTexture("planets/planet-3.png")
-model:setScale(100)
-model:setRadius(100)
-
 -------- Asteroids
 
 model=ModelData():setName("astroid_1"):setScale(100):setRadius(100):setMesh("Astroid_1.model"):setTexture("Astroid_1_d.png"):setSpecular("Astroid_1_s.png"):setNormalMap("Astroid_1_n.png")

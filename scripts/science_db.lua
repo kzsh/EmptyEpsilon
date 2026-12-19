@@ -30,7 +30,6 @@ local item = space_objects:addEntry(_('Planet'))
 item:setLongDescription(_([[A planetary-mass object is large, dense, near-spherical astronomical body comprised of various forms of matter. Most planets are either terrestrial, like Earth, or giants, like the gas giant Jupiter or ice giant Neptune.
 
 Planets often have gaseous atmospheres, and some are orbited by one or more large planetoids typically called moons.]]))
-item:setModelDataName("planet_showcase")
 
 local item = space_objects:addEntry(_('Wormhole'))
 item:setLongDescription(_([[A wormhole, also known as an Einstein-Rosen bridge, is a phenomena that connects two points of spacetime. Jump drives operate in a similar fashion, but instead of being created at will, a wormhole occupies a specific location in space. Objects that enter a wormhole instantaneously emerge from the other end, which might be anywhere from a few feet to thousands of light years away. 
