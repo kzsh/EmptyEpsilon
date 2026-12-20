@@ -9,6 +9,7 @@
 #include "glObjects.h"
 #include "shaderRegistry.h"
 #include "systems/rendering.h"
+#include "systems/planet.h"
 
 #include <array>
 
@@ -30,12 +31,26 @@ GuiRotatingModelView::GuiRotatingModelView(GuiContainer* owner, string id, sp::e
 {
 }
 
+// World-space position of the viewer's camera. The view matrix is
+// R_x * R_z * T(0, -view_distance - near, 0); inverting it and reading the
+// translation column gives the eye position. Used by the planet and nebula
+// paths so distance-based effects (LOD, cloud fade) see a camera at the same
+// place the projection puts it.
+static glm::vec3 viewerCameraWorldPosition(const glm::mat4& view_matrix)
+{
+    auto inverse_view = glm::inverse(view_matrix);
+    return glm::vec3(inverse_view[3]);
+}
+
 void GuiRotatingModelView::onDraw(sp::RenderTarget& renderer)
 {
     if (rect.size.x <= 0 || rect.size.y <= 0) return;
 
     auto mrc = entity.getComponent<MeshRenderComponent>();
-    if (!mrc) return;
+    auto bbr = entity.getComponent<BillboardRenderer>();
+    auto pr = entity.getComponent<PlanetRender>();
+    auto nr = entity.getComponent<NebulaRenderer>();
+    if (!mrc && !bbr && !pr && !nr) return;
 
     renderer.finish();
 
@@ -54,7 +69,40 @@ void GuiRotatingModelView::onDraw(sp::RenderTarget& renderer)
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
 
-    auto mesh_radius = mrc->getMesh()->greatest_distance_from_center * mrc->scale;
+    // Billboards and planets are centered on the entity. Billboards are single
+    // quads whose shader-expanded size is u_color.a (billboard.shader); the
+    // planet fit radius includes the atmosphere billboard when present.
+    //
+    // Nebulae preview as a single cloud texture billboard covering the whole
+    // extent, not as the 32 individual clouds: from any fixed outside camera
+    // the clouds read as discrete puffs, while one soft blob shows the nebula's
+    // character the way its radar trace does. The cloud rendering stays in
+    // NebulaRenderSystem for the in-game inside-the-mass view.
+    float mesh_radius;
+    BillboardRenderer nebula_billboard;
+    if (mrc)
+        mesh_radius = mrc->getMesh()->greatest_distance_from_center * mrc->scale;
+    else if (bbr)
+        mesh_radius = bbr->size;
+    else if (pr)
+        mesh_radius = std::max(pr->size, pr->atmosphere_size);
+    else
+    {
+        float max_cloud_size = 0.f;
+        float max_offset = 0.f;
+        for (auto& cloud : nr->clouds)
+        {
+            max_cloud_size = std::max(max_cloud_size, cloud.size);
+            max_offset = std::max(max_offset, glm::length(cloud.offset));
+        }
+        mesh_radius = max_offset + max_cloud_size;
+
+        // One billboard using the first cloud's texture, sized to the extent.
+        nebula_billboard.texture = nr->clouds.empty() ? "" : nr->clouds[0].texture.name;
+        nebula_billboard.size = mesh_radius;
+        bbr = &nebula_billboard;
+        nr = nullptr;
+    }
     float near_clip_boundary = 1.f;
 
     float aspect_ratio = rect.size.x / rect.size.y;
@@ -70,6 +118,8 @@ void GuiRotatingModelView::onDraw(sp::RenderTarget& renderer)
     // OpenGL standard: X across (left-to-right), Y up, Z "towards".
     auto view_matrix = glm::rotate(glm::identity<glm::mat4>(), glm::radians(90.f), glm::vec3(1.f, 0.f, 0.f)); // -> X across (l-t-r), Y "towards", Z down
     view_matrix = glm::scale(view_matrix, glm::vec3(1.f, 1.f, -1.f)); // -> X across (l-t-r), Y "towards", Z up
+    // Translate to the camera position: outside the origin for meshes and
+    // planets.
     view_matrix = glm::translate(view_matrix, glm::vec3(0.f, -1.f * view_distance - near_clip_boundary, 0.f));
 
     // Apply rotation
@@ -89,6 +139,65 @@ void GuiRotatingModelView::onDraw(sp::RenderTarget& renderer)
     glEnable(GL_DEPTH_TEST);
 
     ShaderRegistry::updateProjectionView(projection_matrix, view_matrix);
+
+    if (bbr && !mrc)
+    {
+        // Transparent billboards (black hole, wormhole, nebula preview) render
+        // additively in game: the render system runs its transparent pass with
+        // GL_ONE, GL_ONE, and the billboard fragment shader discards nothing,
+        // so alpha blending would composite the textures' black corners over
+        // the panel. Depth stays off for the whole pass since nothing here
+        // writes depth meaningfully.
+        auto* transform = entity.getComponent<sp::Transform>();
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        if (transform)
+            drawBillboard(*transform, *bbr);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        glViewport(0, 0, renderer.getPhysicalSize().x, renderer.getPhysicalSize().y);
+        return;
+    }
+
+    if (pr && !mrc)
+    {
+        // Planets are opaque spheres with transparent cloud/atmosphere layers,
+        // drawn through the same code paths as PlanetRenderSystem and
+        // PlanetTransparentRenderSystem. The view camera sits at a fixed
+        // position derived from the fit distance, so the LOD, lighting, and
+        // atmosphere fade match what the game would show from there.
+        auto* transform = entity.getComponent<sp::Transform>();
+        if (!transform) return;
+
+        glm::vec3 camera_world = viewerCameraWorldPosition(view_matrix);
+
+        glEnable(GL_DEPTH_TEST);
+        drawPlanetSphere(*transform, *pr, camera_world);
+
+        // Clouds and atmosphere are transparent layers over the sphere.
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        drawPlanetCloudsAndAtmosphere(*transform, *pr, camera_world);
+        glDepthMask(GL_TRUE);
+
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+        glViewport(0, 0, renderer.getPhysicalSize().x, renderer.getPhysicalSize().y);
+        return;
+    }
 
     auto model_matrix = calculateModelMatrix(glm::vec2{}, 0.f, mrc->mesh_offset, mrc->scale);
 
