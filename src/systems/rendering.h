@@ -77,6 +77,13 @@ ShaderRegistry::ScopedShader lookUpShader(MeshRenderComponent& mrc);
 void activateAndBindMeshTextures(MeshRenderComponent& mrc);
 void drawMesh(MeshRenderComponent& mrc, ShaderRegistry::ScopedShader& shader);
 
+// Draws one textured, camera-facing quad at transform.getPosition() scaled by
+// bbr.size. Shared by BillboardRenderSystem and GuiRotatingModelView, so the
+// preview and the game show the same thing. Leaves blend state as
+// GL_ONE, GL_ONE, the additive mode the render system runs transparent
+// objects under; callers that need alpha blending set it themselves.
+void drawBillboard(sp::Transform& transform, BillboardRenderer& bbr);
+
 class MeshRenderSystem : public sp::ecs::System, public Render3DInterface<MeshRenderComponent, false>
 {
 public:

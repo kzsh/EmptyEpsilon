@@ -153,6 +153,11 @@ void NebulaRenderSystem::update(float delta)
 
 void NebulaRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform, NebulaRenderer& nr)
 {
+    drawNebulaClouds(transform, nr, camera_position);
+}
+
+void drawNebulaClouds(sp::Transform& transform, NebulaRenderer& nr, const glm::vec3& camera_position)
+{
     ShaderRegistry::ScopedShader shader(ShaderRegistry::Shaders::Billboard);
 
     struct VertexAndTexCoords
@@ -387,6 +392,13 @@ void BillboardRenderSystem::update(float delta)
 
 void BillboardRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform, BillboardRenderer& bbr)
 {
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawBillboard(transform, bbr);
+    glBlendFunc(GL_ONE, GL_ONE);
+}
+
+void drawBillboard(sp::Transform& transform, BillboardRenderer& bbr)
+{
     struct VertexAndTexCoords
     {
         glm::vec3 vertex;
@@ -412,12 +424,9 @@ void BillboardRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform
     gl::ScopedVertexAttribArray positions(shader.get().attribute(ShaderRegistry::Attributes::Position));
     gl::ScopedVertexAttribArray texcoords(shader.get().attribute(ShaderRegistry::Attributes::Texcoords));
 
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
     glVertexAttribPointer(positions.get(), 3, GL_FLOAT, GL_FALSE, sizeof(VertexAndTexCoords), (GLvoid*)quad.data());
     glVertexAttribPointer(texcoords.get(), 2, GL_FLOAT, GL_FALSE, sizeof(VertexAndTexCoords), (GLvoid*)((char*)quad.data() + sizeof(glm::vec3)));
 
     std::initializer_list<uint16_t> indices = { 0, 2, 1, 0, 3, 2 };
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, std::begin(indices));
-    glBlendFunc(GL_ONE, GL_ONE);
 }
