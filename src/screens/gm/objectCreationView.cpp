@@ -171,8 +171,16 @@ GuiObjectCreationView::GuiObjectCreationView(GuiContainer* owner)
                             preview_entity.addComponent<BillboardRenderer>() = *bbr;
                         if (auto* nr = full.getComponent<NebulaRenderer>())
                             preview_entity.addComponent<NebulaRenderer>() = *nr;
-                        if (auto* pr = full.getComponent<PlanetRender>())
+                        if (auto* pr = full.getComponent<PlanetRender>()) {
                             preview_entity.addComponent<PlanetRender>() = *pr;
+                            // The default Planet() has no surface texture, and
+                            // an untextured sphere reads as a blank gray ball.
+                            // The preview entity is display-only, so give it a
+                            // representative gas giant texture here instead of
+                            // changing the factory default.
+                            if (preview_entity.getComponent<PlanetRender>()->texture == "")
+                                preview_entity.getComponent<PlanetRender>()->texture = "planets/gas-1.png";
+                        }
                         full.destroy();
                     }
                 }
