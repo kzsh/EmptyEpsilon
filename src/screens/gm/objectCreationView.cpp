@@ -151,10 +151,10 @@ GuiObjectCreationView::GuiObjectCreationView(GuiContainer* owner)
                     gameGlobalInfo->on_gm_click_cursor = gameGlobalInfo->DEFAULT_ON_GM_CLICK_CURSOR;
                     description->setText(info.description);
 
-                    // Update the 3D preview. Create a full entity to read its
-                    // MeshRenderComponent, copy it to a display-only entity,
-                    // then immediately destroy the full one so it has no effect
-                    // on the simulation.
+                    // Update the 3D preview. Create a full entity, copy its
+                    // render components to a display-only entity, then
+                    // immediately destroy the full one so it has no effect on
+                    // the simulation.
                     if (preview_entity)
                         preview_entity.destroy();
                     preview_entity = {};
@@ -162,10 +162,17 @@ GuiObjectCreationView::GuiObjectCreationView(GuiContainer* owner)
                     auto prev_res = info.create_callback.call<sp::ecs::Entity>();
                     if (prev_res.isOk()) {
                         auto full = prev_res.value();
-                        if (auto* mrc = full.getComponent<MeshRenderComponent>()) {
-                            preview_entity = sp::ecs::Entity::create();
+                        preview_entity = sp::ecs::Entity::create();
+                        if (auto* t = full.getComponent<sp::Transform>())
+                            preview_entity.addComponent<sp::Transform>() = *t;
+                        if (auto* mrc = full.getComponent<MeshRenderComponent>())
                             preview_entity.addComponent<MeshRenderComponent>() = *mrc;
-                        }
+                        if (auto* bbr = full.getComponent<BillboardRenderer>())
+                            preview_entity.addComponent<BillboardRenderer>() = *bbr;
+                        if (auto* nr = full.getComponent<NebulaRenderer>())
+                            preview_entity.addComponent<NebulaRenderer>() = *nr;
+                        if (auto* pr = full.getComponent<PlanetRender>())
+                            preview_entity.addComponent<PlanetRender>() = *pr;
                         full.destroy();
                     }
                 }
