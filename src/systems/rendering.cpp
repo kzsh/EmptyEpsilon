@@ -153,11 +153,6 @@ void NebulaRenderSystem::update(float delta)
 
 void NebulaRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform, NebulaRenderer& nr)
 {
-    drawNebulaClouds(transform, nr, camera_position);
-}
-
-void drawNebulaClouds(sp::Transform& transform, NebulaRenderer& nr, const glm::vec3& camera_position)
-{
     ShaderRegistry::ScopedShader shader(ShaderRegistry::Shaders::Billboard);
 
     struct VertexAndTexCoords
