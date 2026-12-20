@@ -97,45 +97,66 @@ void PlanetRenderSystem::update(float delta)
 
 void PlanetRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform, PlanetRender& pr)
 {
-    float distance = glm::length(camera_position - glm::vec3(transform.getPosition().x, transform.getPosition().y, pr.distance_from_movement_plane));
+    drawPlanetSphere(transform, pr, camera_position);
+}
 
-    //view_scale ~= about the size the planet is on the screen.
+Mesh* getPlanetMesh(int level_of_detail)
+{
+    if (!planet_mesh[level_of_detail])
+    {
+        PlanetMeshGenerator planet_mesh_generator(level_of_detail);
+        planet_mesh[level_of_detail] = new Mesh(std::move(planet_mesh_generator.vertices));
+    }
+    return planet_mesh[level_of_detail];
+}
+
+// Picks the sphere subdivision level from how much screen space the planet
+// occupies: view_scale ~= the size the planet is on the screen.
+static int planetLevelOfDetail(const PlanetRender& pr, const glm::vec3& camera_position, const sp::Transform& transform)
+{
+    float distance = glm::length(camera_position - glm::vec3(transform.getPosition().x, transform.getPosition().y, pr.distance_from_movement_plane));
     float view_scale = pr.size / distance;
     int level_of_detail = 4;
     if (view_scale < 0.01f)
         level_of_detail = 2;
     if (view_scale < 0.1f)
         level_of_detail = 3;
+    return level_of_detail;
+}
 
-    if (pr.texture != "" && pr.size > 0)
+void drawPlanetSphere(sp::Transform& transform, PlanetRender& pr, const glm::vec3& camera_position)
+{
+    // An untextured planet (the Planet() default, and any scenario that never
+    // sets one) still needs a visible sphere: bind a 1x1 white texture so the
+    // shader's lighting and atmosphere term produce a plain colored ball
+    // instead of skipping the draw entirely.
+    if (pr.texture == "")
+        pr.texture = "blank.png";
+    if (pr.size <= 0)
+        return;
+
+    auto mesh = getPlanetMesh(planetLevelOfDetail(pr, camera_position, transform));
+
+    auto position = transform.getPosition();
+    auto model_matrix = glm::translate(glm::identity<glm::mat4>(), glm::vec3{ position.x, position.y, pr.distance_from_movement_plane });
+    model_matrix = glm::rotate(model_matrix, glm::radians(transform.getRotation()), glm::vec3{ 0.f, 0.f, 1.f });
+
+    ShaderRegistry::ScopedShader shader(ShaderRegistry::Shaders::Planet);
+    auto planet_matrix = glm::scale(model_matrix, glm::vec3(pr.size));
+    glUniformMatrix4fv(shader.get().uniform(ShaderRegistry::Uniforms::Model), 1, GL_FALSE, glm::value_ptr(planet_matrix));
+    glUniform4f(shader.get().uniform(ShaderRegistry::Uniforms::Color), 1.f, 1.f, 1.f, 1.f);
+    glUniform4fv(shader.get().uniform(ShaderRegistry::Uniforms::AtmosphereColor), 1, glm::value_ptr(glm::vec4(pr.atmosphere_color, 1.f)));
+
+    ShaderRegistry::setupLights(shader.get(), planet_matrix);
+
+    textureManager.getTexture(pr.texture)->bind();
     {
-        if (!planet_mesh[level_of_detail])
-        {
-            PlanetMeshGenerator planet_mesh_generator(level_of_detail);
-            planet_mesh[level_of_detail] = new Mesh(std::move(planet_mesh_generator.vertices));
-        }
+        gl::ScopedVertexAttribArray positions(shader.get().attribute(ShaderRegistry::Attributes::Position));
+        gl::ScopedVertexAttribArray texcoords(shader.get().attribute(ShaderRegistry::Attributes::Texcoords));
+        gl::ScopedVertexAttribArray normals(shader.get().attribute(ShaderRegistry::Attributes::Normal));
+        gl::ScopedVertexAttribArray tangents(shader.get().attribute(ShaderRegistry::Attributes::Tangent));
 
-        auto position = transform.getPosition();
-        auto model_matrix = glm::translate(glm::identity<glm::mat4>(), glm::vec3{ position.x, position.y, pr.distance_from_movement_plane });
-        model_matrix = glm::rotate(model_matrix, glm::radians(transform.getRotation()), glm::vec3{ 0.f, 0.f, 1.f });
-
-        ShaderRegistry::ScopedShader shader(ShaderRegistry::Shaders::Planet);
-        auto planet_matrix = glm::scale(model_matrix, glm::vec3(pr.size));
-        glUniformMatrix4fv(shader.get().uniform(ShaderRegistry::Uniforms::Model), 1, GL_FALSE, glm::value_ptr(planet_matrix));
-        glUniform4f(shader.get().uniform(ShaderRegistry::Uniforms::Color), 1.f, 1.f, 1.f, 1.f);
-        glUniform4fv(shader.get().uniform(ShaderRegistry::Uniforms::AtmosphereColor), 1, glm::value_ptr(glm::vec4(pr.atmosphere_color, 1.f)));
-
-        ShaderRegistry::setupLights(shader.get(), planet_matrix);
-
-        textureManager.getTexture(pr.texture)->bind();
-        {
-            gl::ScopedVertexAttribArray positions(shader.get().attribute(ShaderRegistry::Attributes::Position));
-            gl::ScopedVertexAttribArray texcoords(shader.get().attribute(ShaderRegistry::Attributes::Texcoords));
-            gl::ScopedVertexAttribArray normals(shader.get().attribute(ShaderRegistry::Attributes::Normal));
-            gl::ScopedVertexAttribArray tangents(shader.get().attribute(ShaderRegistry::Attributes::Tangent));
-
-            planet_mesh[level_of_detail]->render(positions.get(), texcoords.get(), normals.get(), tangents.get());
-        }
+        mesh->render(positions.get(), texcoords.get(), normals.get(), tangents.get());
     }
 }
 
@@ -154,15 +175,12 @@ void PlanetTransparentRenderSystem::update(float delta)
 
 void PlanetTransparentRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& transform, PlanetRender& pr)
 {
-    float distance = glm::length(camera_position - glm::vec3(transform.getPosition().x, transform.getPosition().y, pr.distance_from_movement_plane));
+    drawPlanetCloudsAndAtmosphere(transform, pr, camera_position);
+}
 
-    //view_scale ~= about the size the planet is on the screen.
-    float view_scale = pr.size / distance;
-    int level_of_detail = 4;
-    if (view_scale < 0.01f)
-        level_of_detail = 2;
-    if (view_scale < 0.1f)
-        level_of_detail = 3;
+void drawPlanetCloudsAndAtmosphere(sp::Transform& transform, PlanetRender& pr, const glm::vec3& camera_position)
+{
+    auto mesh = getPlanetMesh(planetLevelOfDetail(pr, camera_position, transform));
 
     auto position = transform.getPosition();
     auto model_matrix = glm::translate(glm::identity<glm::mat4>(), glm::vec3{ position.x, position.y, pr.distance_from_movement_plane });
@@ -170,13 +188,6 @@ void PlanetTransparentRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& t
 
     if (pr.cloud_texture != "" && pr.cloud_size > 0)
     {
-       
-        if (!planet_mesh[level_of_detail])
-        {
-            PlanetMeshGenerator planet_mesh_generator(level_of_detail);
-            planet_mesh[level_of_detail] = new Mesh(std::move(planet_mesh_generator.vertices));
-        }
-
         ShaderRegistry::ScopedShader shader(ShaderRegistry::Shaders::Planet);
         auto cloud_matrix = glm::scale(model_matrix, glm::vec3(pr.cloud_size));
         cloud_matrix = glm::rotate(cloud_matrix, glm::radians(engine->getElapsedTime() * 1.0f), glm::vec3(0.f, 0.f, 1.f));
@@ -194,7 +205,7 @@ void PlanetTransparentRenderSystem::render3D(sp::ecs::Entity e, sp::Transform& t
             gl::ScopedVertexAttribArray normals(shader.get().attribute(ShaderRegistry::Attributes::Normal));
             gl::ScopedVertexAttribArray tangents(shader.get().attribute(ShaderRegistry::Attributes::Tangent));
 
-            planet_mesh[level_of_detail]->render(positions.get(), texcoords.get(), normals.get(), tangents.get());
+            mesh->render(positions.get(), texcoords.get(), normals.get(), tangents.get());
         }
     }
     if (pr.atmosphere_texture != "" && pr.atmosphere_size > 0)
